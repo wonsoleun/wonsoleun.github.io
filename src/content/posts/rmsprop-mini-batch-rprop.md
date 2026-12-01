@@ -1,6 +1,6 @@
 ---
 title: "Optimizer"
-date: "2026-11-02"
+date: "2026-10-28"
 description: "SGD, Momentum, Adagrad, RProp, RMSProp, Adam, AdamW"
 author: "Soleun Won"
 tags:
@@ -414,6 +414,167 @@ $$
 
 ## 7. AdamW
 
+### - 문제 인식: L2 regularization과 weight decay는 정말 같은가?
+
+과적합을 막기 위해 weight가 너무 커지지 않도록 억제하는 방법으로 L2 regularization과 weight decay가 있다. 두 방법은 흔히 같은 것으로 취급되어 왔지만, AdamW 논문은 **SGD에서는 같지만 Adam 같은 adaptive optimizer에서는 같지 않다**고 주장한다.
+
+<br>
+
+**L2 regularization**: loss에 weight 크기에 대한 벌점을 더한다.
+
+$$
+f_{reg}(\theta) = f(\theta) + \frac{\lambda'}{2}\lVert\theta\rVert^2
+$$
+
+이를 미분하면 gradient에 $\lambda'\theta$ 가 더해진다.
+
+$$
+\nabla f_{reg}(\theta) = \nabla f(\theta) + \lambda'\theta
+$$
+
+<br>
+
+**Weight decay**: loss는 건드리지 않고, 매 step마다 weight를 일정 비율만큼 직접 줄인다.
+
+$$
+\theta_{t+1} = (1-\lambda)\,\theta_t - \eta\,\nabla f(\theta_t)
+$$
+
+<br>
+
+$\lambda'$: L2 regularization 계수
+
+$\lambda$: weight decay 계수 (매 step마다 weight를 줄이는 비율)
+
+$\eta$: learning rate
+
+<br>
+
+---
+### - SGD에서는 두 방법이 같다
+
+SGD에 L2 regularization을 적용하면 다음과 같다.
+
+$$
+\begin{aligned}
+\theta_{t+1} &= \theta_t - \eta\,(\nabla f(\theta_t) + \lambda'\theta_t) \\
+&= (1-\eta\lambda')\,\theta_t - \eta\,\nabla f(\theta_t)
+\end{aligned}
+$$
+
+weight decay 식과 비교하면 $\lambda = \eta\lambda'$ 일 때 완전히 같은 식이 된다. 즉 SGD에서는 L2 regularization과 weight decay가 **같은 효과**를 낸다.
+
+<br>
+
+다만 $\lambda' = \lambda / \eta$ 이므로, L2 계수의 최적값이 learning rate에 따라 달라진다. learning rate를 바꾸면 L2 계수도 다시 맞춰야 하는, 두 hyperparameter가 얽혀 있는 구조라는 점은 기억해 두자.
+
+<br>
+
+---
+### - Adam에서는 두 방법이 같지 않다
+
+Adam에 L2 regularization을 적용하면, $\lambda'\theta$ 가 더해진 gradient가 그대로 first moment와 second moment에 들어간다.
+
+$$
+g_t = \nabla f(\theta_{t-1}) + \lambda'\theta_{t-1}
+$$
+
+$$
+\theta_t = \theta_{t-1} - \eta\,\frac{\hat{m}_t}{\sqrt{\hat{v}_t} + \epsilon}
+$$
+
+문제는 **L2 항도 $\sqrt{\hat{v}_t}$ 로 나눠진다**는 것이다. momentum의 영향을 무시하고 L2 항만 떼어 보면, 한 step에 weight가 줄어드는 양은 다음과 같다.
+
+$$
+\Delta\theta_{L2} \approx -\eta\,\frac{\lambda'\theta}{\sqrt{\hat{v}_t} + \epsilon}
+$$
+
+즉 weight가 줄어드는 비율이 **그 weight의 gradient 크기($\sqrt{\hat{v}_t}$)에 반비례**한다.
+
+- gradient가 컸던 weight → 분모가 커서 regularization이 **약하게** 걸린다.
+- gradient가 작았던 weight → 분모가 작아서 regularization이 **강하게** 걸린다.
+
+<br>
+
+**예시: 두 weight의 크기가 같고, gradient의 크기만 다른 경우**
+
+$\theta_A = \theta_B = 1$, $\eta = 0.001$, $\lambda' = 0.01$ 이라고 하자.
+
+| | $\sqrt{\hat{v}}$ (gradient 크기) | 한 step에 줄어드는 양 $\eta\lambda'\theta / \sqrt{\hat{v}}$ |
+|---|---|---|
+| weight A | 10 | 0.000001 |
+| weight B | 0.01 | 0.001 |
+
+같은 크기의 weight인데도 **regularization 강도가 1000배 차이**난다. weight를 억제하려는 원래 의도와 달리, 큰 gradient를 받은 weight는 거의 regularization되지 않는다.
+
+또한 SGD처럼 $\lambda = \eta\lambda'$ 로 맞추는 방법도 없다. 분모의 $\sqrt{\hat{v}_t}$ 가 weight마다 다르기 때문에, **어떤 $\lambda'$ 를 골라도 weight decay와 같아지지 않는다.**
+
+<br>
+
+**AdamW 정리**: adaptive optimizer에서 L2 regularization은 gradient의 크기에 따라 weight마다 다른 강도로 걸리므로, weight decay와 같지 않다.
+
+<br>
+
+---
+### - 해결 방법 제시: Decoupled Weight Decay
+
+해결 방법은 간단하다. **weight decay를 gradient에서 분리(decouple)해서, Adam의 update와 따로 적용**한다.
+
+$$
+\theta_t = \theta_{t-1} - \eta\left(\frac{\hat{m}_t}{\sqrt{\hat{v}_t} + \epsilon} + \lambda\,\theta_{t-1}\right)
+$$
+
+<br>
+
+$\frac{\hat{m}_t}{\sqrt{\hat{v}_t} + \epsilon}$: 기존 Adam의 update (gradient에는 $\lambda\theta$ 를 더하지 않음)
+
+$\lambda\,\theta_{t-1}$: weight decay 항 ($\sqrt{\hat{v}_t}$ 로 나누지 않음)
+
+<br>
+
+이제 weight가 줄어드는 비율은 $\eta\lambda$ 로 **모든 weight에 똑같이** 적용된다. 위 예시에 적용하면 다음과 같다.
+
+| | $\sqrt{\hat{v}}$ | Adam + L2 | AdamW |
+|---|---|---|---|
+| weight A | 10 | 0.000001 | $\eta\lambda\theta$ |
+| weight B | 0.01 | 0.001 | $\eta\lambda\theta$ (A와 동일) |
+
+<br>
+
+구현 코드에서는 아래 한 줄이 이 역할을 한다. Adam의 update 이전에, gradient와 무관하게 weight를 직접 줄인다.
+
+$$
+\theta \leftarrow \theta - \eta\,\lambda\,\theta
+$$
+
+참고로 논문의 Algorithm 2에서는 decay 항에 학습률 $\alpha$ 대신 schedule multiplier $\eta_t$ 만 곱하지만, PyTorch 등 대부분의 구현은 learning rate를 곱하는 방식($\eta\lambda\theta$)을 쓴다. 본 실험의 구현도 이 방식을 따른다.
+
+<br>
+
+---
+### - AdamW가 실제로 효과 있었나?
+
+**1. hyperparameter 분리 (논문 Figure 2)**
+
+learning rate와 regularization 계수를 격자로 바꿔 가며 test error를 비교한다.
+
+- Adam + L2: 좋은 성능 영역이 **대각선 모양**으로 나타난다. learning rate를 바꾸면 최적의 L2 계수도 함께 바뀐다는 뜻으로, 두 hyperparameter가 얽혀 있다.
+- AdamW: 좋은 성능 영역이 **가로·세로로 반듯하게** 나타난다. learning rate와 weight decay를 **따로 튜닝**할 수 있다.
+
+<br>
+
+**2. 일반화 성능**
+
+이미지 분류(CIFAR-10, ImageNet32x32)에서 AdamW는 Adam + L2보다 test error가 낮았다. 그동안 이미지 분류에서는 일반화가 잘 된다는 이유로 momentum SGD가 선호되었는데, AdamW는 이 격차를 상당 부분 줄였다.
+
+<br>
+
+**3. 학습 길이에 따른 weight decay의 크기**
+
+decay의 총 효과는 대략 $\eta\lambda \times (\text{총 step 수})$ 에 비례한다. 따라서 학습이 짧으면 같은 $\lambda$ 라도 효과가 작고, 학습이 길면 효과가 커진다. 논문은 이를 보정하기 위해 batch size와 학습 길이로 $\lambda$ 를 정규화하는 normalized weight decay도 제안한다.
+
+<br>
+
 ---
 
 ## 정리
@@ -421,6 +582,9 @@ $$
 - **RProp**: gradient의 부호만 사용하고, weight마다 step size를 조절. full-batch 학습에 적합.
 - **RMSProp**: gradient 제곱의 지수 이동 평균으로 나누어, rprop의 아이디어를 mini-batch에서도 쓸 수 있게 만든 방법.
 - **Adam**: Momentum + RMSProp으로, Bias Correction을 적용한 방법.
+- **AdamW**: Adam에서 weight decay를 gradient와 분리하여, gradient 크기와 무관하게 모든 weight에 같은 비율로 적용한 방법.
+
+<br>
 
 ---
 

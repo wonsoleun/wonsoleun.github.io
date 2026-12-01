@@ -8,7 +8,7 @@ export const PAGES: PagesConfig = {
     },
     blog: {
         title: "Blog",
-        subtitle: "Thoughts on physics, philosophy, and music.",
+        subtitle: "Study notes on machine learning papers, with derivations and intuitions.",
         isActive: true,
     },
     publications: {
@@ -22,8 +22,8 @@ export const PAGES: PagesConfig = {
         isActive: false,
     },
     projects: {
-        title: "Code & Projects",
-        subtitle: "Open source contributions and technological experiments.",
+        title: "Projects",
+        subtitle: "Projects I've built and led — from research experiments to end-to-end AI systems, with development logs along the way.",
         isActive: true,
     },
     teaching: {
@@ -43,7 +43,7 @@ export const PAGES: PagesConfig = {
     },
     cv: {
         title: "Curriculum Vitae",
-        subtitle: "Academic and professional history.",
+        subtitle: "Research experience, education, and skills in AI engineering.",
         isActive: true,
     },
 };

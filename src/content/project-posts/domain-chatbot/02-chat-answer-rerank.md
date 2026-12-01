@@ -1,7 +1,7 @@
 ---
 title: "Chat answer ~ Rerank"
 order: 2
-date: "2026-11-16"
+date: "2026-11-10"
 description: "KaTeX, Cross-encoder"
 ---
 

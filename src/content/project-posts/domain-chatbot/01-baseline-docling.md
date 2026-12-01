@@ -1,7 +1,7 @@
 ---
 title: "Baseline ~ Docling formula"
 order: 1
-date: "2026-11-12"
+date: "2026-10-26"
 description: "Docling"
 ---
 
