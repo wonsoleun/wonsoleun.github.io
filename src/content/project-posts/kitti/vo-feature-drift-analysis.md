@@ -10,7 +10,7 @@ description: "feature 비교 실험: Handcrafted(ORB, SIFT) vs Learned(SuperPoin
 [slambook-en](https://github.com/gaoxiang12/slambook-en) (Gao Xiang, *14 Lectures on Visual SLAM*)을 따라 공부한다.
 
 | 장 | 주제 |
-|---|---|---|
+|---|---|
 | Ch2 | Introduction to SLAM (VO / 백엔드 / loop closure / mapping 구조) |
 | Ch3 | 3D Rigid Body Motion (회전 행렬, rotation vector, quaternion) |
 | Ch4 | Lie Group and Lie Algebra (+ 실습: ATE, RPE로 궤적 평가) |
@@ -108,7 +108,7 @@ Ch7은 **ORB**를 중심으로 설명하고 실습하며, SIFT는 대표적인 H
 
 | | ORB | SIFT | SuperPoint + LightGlue |
 |---|---|---|---|
-| 종류 | 고전 | 고전 | 학습 기반 |
+| 종류 | Handcrafted | Handcrafted | Learned |
 | descriptor | 256 bit binary | 128차원 float | 256차원 float |
 | matching | Hamming + ratio test | L2 + ratio test | transformer (attention) |
 
@@ -297,7 +297,7 @@ SuperPoint는 **좌우 회전(yaw)은 많이 틀리지만, 차가 기운 정도(
 
 **시퀀스 00 전체: ORB vs SuperPoint**
 
-- 파일: results/00/orb/map/map_est.ply, results/00/superpoint/map/map_est.ply, 기준 results/00/orb/map/map_gt.ply
+- 파일: results/00/orb/map/map_est.ply, results/00/superpoint/map/map_est.ply, 기준은 results/00/orb/map/map_gt.ply
 - 옆에서 보기 (tilt): ORB 맵은 크게 기울어져 하늘로 뜬다. 최대 높이 오차는 ORB 90.8 m, SIFT 52.6 m, SuperPoint 21.5 m. SuperPoint가 GT처럼 평평하게 나오는 모습을 통해 실험으로 확인한 tilt는 SuperPoint가 가장 정확하다는 걸 확인 가능.
 - 출발점 = 도착점 (프레임 0 ↔ 4447, 원점 근처):
 
@@ -307,7 +307,53 @@ SuperPoint는 **좌우 회전(yaw)은 많이 틀리지만, 차가 기운 정도(
 | SIFT | 72.2 m | 45.8 m |
 | SuperPoint | 108.5 m | 17.4 m |
 
-ORB는 위아래로, SuperPoint는 옆으로 갈라진다. 이를 통해 yaw는 SuperPoint가 가장 나쁘고 tilt는 가장 좋다는 걸 확인할 수 있다.
+ORB는 위아래로, SuperPoint는 옆으로 갈라진다. 이를 통해 yaw(좌우)는 SuperPoint가 가장 나쁘고 tilt는 가장 좋다는 걸 확인할 수 있다.
+
+- 실제 사진으로 보기: 00 시퀀스에서 orb 600~650 프레임을 보면 됌. 해당 프레임에서는 roll 오차가 쌓이고 이 roll이 높이 오차로 바뀌는 건 그 뒤에 차가 회전할 때이다.
+
+<br>
+
+### 좌표계
+
+- KITTI 카메라 좌표계: x 오른쪽, y 아래, z 앞
+- pitch = x축 회전 $\omega_x$, yaw = y축 회전 $\omega_y$, roll = z축 회전 $\omega_z$
+- 정규화 이미지 좌표: $u = X/Z,\; v = Y/Z$ (u<0 → 이미지 왼쪽)
+
+### 왜 roll 오차가 쌓였지?
+
+- 점이 좌우 양쪽에 있으면: 왼쪽 점(x<0)과 오른쪽 점(x>0)이 반대 방향으로 움직이니, 모든 점을 같이 올리는 pitch나 ty와 쉽게 구분 가능.
+- 점이 왼쪽에만 있으면 (600~650의 상황): 모든 점의 x가 비슷한 음수라서, roll도 점들을 같이 올리거나 내리는 움직임이 된다. 그러면 roll이 pitch, ty와 거의 같은 효과를 내서, PnP 입장에서는 셋을 구분할 수 없게 되고 수학적으로는 자코비안에서 roll 열이 pitch, ty 열과 거의 평행해져서, 최적화 문제의 조건이 나빠진다. (분산이 커지니까)
+
+<br>
+
+**점이 왼쪽에만 있으면 (600~650):** $u_i \approx \bar u$이므로
+
+$$\text{roll 열} \approx \bar u\,\mathbf{1} \;\parallel\; \text{pitch 열} \approx -\mathbf{1} \;\parallel\; t_y \text{ 열}$$
+
+roll에서 구분 가능한 성분은 $u_i - \bar u$뿐이라서
+
+$$\mathrm{Var}(\hat\omega_z) \approx \frac{\sigma^2}{N\,\sigma_u^2}$$
+
+$\sigma_u$가 0.3 → 0.05로 줄면 roll 분산은 36배.
+
+<br>
+
+### roll 오차가 왜 height 오차로 이어지지?
+
+roll은 진행 방향(카메라 z축)을 축으로 한 회전이다. roll이 θ만큼 틀어지면 위쪽 축은 옆으로 기울지만, 진행 방향 벡터는 그대로. 그래서 직진하는 동안에는 높이 변화가 거의 일어나지 않는다.
+
+만약 이후 회전을 하게 된다면 문제가 발생한다. 차가 기울어진 위쪽 축을 중심으로 ψ만큼 돌면, 진행 방향에 수직 성분이 약 sin θ · sin ψ만큼 생긴다. 90° 돌면 앞에서 쌓인 roll이 통째로 pitch처럼 작동해서, 차가 앞으로 갈수록 오르막을 타는 것처럼 높이가 올라가게 된다.
+
+**yaw ψ 회전 후:** 기울어진 위쪽 축을 중심으로 회전하므로 $\hat R(\psi) = R_z(\theta)\, R_y(\psi)$
+
+$$\frac{dh}{ds} = -\sin\theta\,\sin\psi$$
+
+- ψ = 0°: 0 (직진하면 문제없음)
+- ψ = 90°: $-\sin\theta$ (roll 오차 전체가 경사처럼 작동)
+
+**pitch 오차로 바뀌는 이유**
+
+$$\text{roll 오차} = \theta\cos\psi,\qquad \text{pitch 오차} = -\theta\sin\psi$$
 
 <br>
 
