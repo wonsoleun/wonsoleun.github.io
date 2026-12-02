@@ -323,6 +323,8 @@ ORB는 위아래로, SuperPoint는 옆으로 갈라진다. 이를 통해 yaw(좌
 - ty(몸 전체가 위아래로 이동): 모든 점이 같이 위나 아래로 움직임.
 - roll(고개를 옆으로 갸웃): 시소처럼 왼쪽 점이 올라가면 오른쪽 점은 내려감.
 
+<br>
+
 ### 왜 roll 오차가 쌓였지?
 
 - 점이 좌우 양쪽에 있으면: 왼쪽 점(x<0)과 오른쪽 점(x>0)이 반대 방향으로 움직이니 roll로 구별 가능, 모든 점을 같이 올리는 pitch나 ty와 쉽게 구분 가능. 쉽게 말해 왼쪽은 올라가고 오른쪽은 내려간다면 roll이고, 양쪽이 같이 올라간다면 pitch나 ty이니까. 
@@ -334,14 +336,11 @@ ORB는 위아래로, SuperPoint는 옆으로 갈라진다. 이를 통해 yaw(좌
 
 **수식으로 보자. 점이 왼쪽에만 있으면 (600~650):** $u_i \approx \bar u$이므로
 
-$$
-\text{roll 열} \approx \bar u\,\mathbf{1} \;\parallel\; \text{pitch 열} \approx -\mathbf{1} \;\parallel\; t_y \text{ 열}$$
+$$\text{roll 열} \approx \bar u\,\mathbf{1} \;\parallel\; \text{pitch 열} \approx -\mathbf{1} \;\parallel\; t_y \text{ 열}$$
 
 roll에서 구분 가능한 성분은 $u_i - \bar u$뿐이라서
 
-$$
-\mathrm{Var}(\hat\omega_z) \approx \frac{\sigma^2}{N\,\sigma_u^2}
-$$
+$$\mathrm{Var}(\hat\omega_z) \approx \frac{\sigma^2}{N\,\sigma_u^2}$$
 
 $\sigma_u$가 0.3 → 0.05로 줄면 roll 분산은 36배.
 
